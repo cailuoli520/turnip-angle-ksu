@@ -4,3 +4,4 @@ debug.hwui.renderer=skiavk
 debug.renderengine.backend=skiavkthreaded
 debug.hwui.vulkan.auto_detect_features=true
 debug.stagefright.renderengine.backend=threaded
+persist.graphics.egl=angle

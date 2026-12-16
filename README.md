@@ -12,8 +12,8 @@ When either upstream changes (checked every 6 hours and on push), GitHub Actions
 - Replaces `/vendor/lib64/hw/vulkan.adreno.so` and `/vendor/lib/hw/vulkan.adreno.so` with Turnip-Enhanced.
 - Replaces system ANGLE libraries in `/system/lib64/` (`libEGL_angle.so`, `libGLESv2_angle.so`, `libGLESv1_CM_angle.so`, `libfeature_support_angle.so`).
 - Sets `ro.hardware.vulkan=adreno`, `ro.hwui.use_vulkan=true`, `debug.hwui.renderer=skiavk`, `debug.renderengine.backend=skiavkthreaded`, `debug.hwui.vulkan.auto_detect_features=true`, `debug.stagefright.renderengine.backend=threaded` via `system.prop`.
-- `service.sh` sets `angle_gl_driver_all_angle=1` and clears `angle_debug_package` after boot.
-- The module uses KernelSU self-provisioning bind mounts (same approach as Turnip-KSU-Build); `KernelSU_Module=true` is stamped at install time.
+- Enables ANGLE globally with `persist.graphics.egl=angle` (`system.prop`, `customize.sh`, `service.sh`), and clears the conflicting `angle_gl_driver_all_angle` / `angle_debug_package` settings.
+- The module uses KernelSU self-provisioning bind mounts (same approach as Turnip-KSU-Build) as a fallback; if a KernelSU metamodule already mounts the module's `system/` payload, the scripts detect the files are already live and skip. `KernelSU_Module=true` is stamped at install time.
 
 ## Install
 
@@ -31,6 +31,8 @@ updateJson=https://github.com/cailuoli520/turnip-angle-ksu/releases/latest/downl
 
 KernelSU / Magisk's module update check reads that `update.json` (`version`, `versionCode`, `zipUrl`, `changelog`) and offers the new release zip when `versionCode` increases.
 
+A KernelSU metamodule that mounts module files is supported: the module's own bind-mount helper is idempotent and does nothing when the payload is already live.
+
 ## Manual trigger
 
 Actions → **Build Turnip+ANGLE KSU module** → Run workflow:
@@ -41,7 +43,7 @@ Actions → **Build Turnip+ANGLE KSU module** → Run workflow:
 ## Files
 
 - `module/` — module template (scripts, `system.prop`, `module.prop.in`).
-- `scripts/decide.sh` — resolves upstream revisions, compares with the latest release's `build-info.json`, decides whether to build.
+- `scripts/decide.py` — resolves upstream revisions, compares with the latest release's `build-info.json`, decides whether to build.
 - `scripts/build-turnip.sh` — builds Turnip-Enhanced HAL.
 - `scripts/build-angle.sh` — builds ANGLE `AngleLibraries.apk` and extracts libs.
 - `scripts/package-module.sh` — assembles zip, `update.json`, `build-info.json`, release notes.

@@ -19,4 +19,10 @@ if grep -q '^KernelSU_Module=' "$MODPATH/module.prop" 2>/dev/null; then
 else
   echo "KernelSU_Module=$_attr" >>"$MODPATH/module.prop"
 fi
+# Enable ANGLE globally via persist property and clear conflicting ANGLE settings.
+setprop persist.graphics.egl angle 2>/dev/null || true
+if [ -x /system/bin/settings ]; then
+  /system/bin/settings delete global angle_gl_driver_all_angle 2>/dev/null || true
+  /system/bin/settings delete global angle_debug_package 2>/dev/null || true
+fi
 rm -f "$MODPATH/skip_mount"
