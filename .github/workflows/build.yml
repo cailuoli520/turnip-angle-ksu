@@ -1,0 +1,119 @@
+name: Build Turnip+ANGLE KSU module
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Force a rebuild even if upstream revisions did not change'
+        type: boolean
+        default: false
+      turnip_rev:
+        description: 'Optional Turnip-Enhanced commit override'
+        type: string
+        default: ''
+      angle_rev:
+        description: 'Optional ANGLE commit override'
+        type: string
+        default: ''
+  push:
+    branches: [main]
+    paths:
+      - 'module/**'
+      - 'scripts/**'
+      - '.github/workflows/build.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: turnip-angle-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/phantomjs \
+            /usr/local/share/chromium /usr/local/share/selenium /usr/lib/jvm || true
+          sudo apt-get clean
+          df -h /
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve upstream revisions and decide whether to build
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force }}
+          INPUT_TURNIP_REV: ${{ inputs.turnip_rev }}
+          INPUT_ANGLE_REV: ${{ inputs.angle_rev }}
+        run: python3 scripts/decide.py
+
+      - name: Install build dependencies
+        if: steps.decide.outputs.build == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential ca-certificates curl git unzip zip xz-utils \
+            meson ninja-build patchelf glslang-tools ccache pkg-config \
+            python3 python3-pip python3-mako python3-packaging python3-yaml \
+            python3-requests jq
+          # Mesa 27 requires meson >= 1.7; Ubuntu 24.04 ships an older one.
+          python3 -m pip install --break-system-packages --no-cache-dir 'meson>=1.7,<2'
+          meson --version
+          glslangValidator --version | head -1
+
+      - name: Build Turnip-Enhanced
+        if: steps.decide.outputs.build == 'true'
+        env:
+          TURNIP_REV: ${{ steps.decide.outputs.turnip_rev }}
+        run: bash scripts/build-turnip.sh
+
+      - name: Build ANGLE
+        if: steps.decide.outputs.build == 'true'
+        env:
+          ANGLE_REV: ${{ steps.decide.outputs.angle_rev }}
+        run: bash scripts/build-angle.sh
+
+      - name: Package KernelSU module
+        if: steps.decide.outputs.build == 'true'
+        env:
+          TURNIP_REV: ${{ steps.decide.outputs.turnip_rev }}
+          ANGLE_REV: ${{ steps.decide.outputs.angle_rev }}
+          VERSION: ${{ steps.decide.outputs.version }}
+          VERSION_CODE: ${{ steps.decide.outputs.version_code }}
+          TAG: ${{ steps.decide.outputs.tag }}
+          UPDATE_JSON: ${{ steps.decide.outputs.update_json }}
+          MODULE_COMMIT: ${{ steps.decide.outputs.module_commit }}
+        run: bash scripts/package-module.sh
+
+      - name: Publish GitHub Release
+        if: steps.decide.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.decide.outputs.tag }}" \
+            "$RUNNER_TEMP/out/turnip-angle-ksu.zip" \
+            "$RUNNER_TEMP/out/update.json" \
+            "$RUNNER_TEMP/out/build-info.json" \
+            "$RUNNER_TEMP/out/AngleLibraries.apk" \
+            --title "Turnip+ANGLE ${{ steps.decide.outputs.version }}" \
+            --notes-file "$RUNNER_TEMP/out/release-notes.md"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo '### Build decision';
+            echo "- build: ${{ steps.decide.outputs.build }}";
+            echo "- turnip: ${{ steps.decide.outputs.turnip_rev }}";
+            echo "- angle: ${{ steps.decide.outputs.angle_rev }}";
+            echo "- version: ${{ steps.decide.outputs.version }}";
+          } >> "$GITHUB_STEP_SUMMARY"

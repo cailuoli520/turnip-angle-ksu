@@ -1,0 +1,6 @@
+ro.hardware.vulkan=adreno
+ro.hwui.use_vulkan=true
+debug.hwui.renderer=skiavk
+debug.renderengine.backend=skiavkthreaded
+debug.hwui.vulkan.auto_detect_features=true
+debug.stagefright.renderengine.backend=threaded

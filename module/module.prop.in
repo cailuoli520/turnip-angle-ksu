@@ -1,0 +1,8 @@
+id=turnip-angle
+name=Turnip+ANGLE
+version=@VERSION@
+versionCode=@VERSION_CODE@
+author=cailuoli520
+description=Turnip-Enhanced @TURNIP_SHORT@ + ANGLE @ANGLE_SHORT@ + HWUI Vulkan props
+updateJson=@UPDATE_JSON@
+KernelSU_Module=false
