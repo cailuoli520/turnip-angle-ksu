@@ -51,23 +51,32 @@ def main():
     version_code = int(datetime.datetime.now(datetime.timezone.utc).timestamp() // 60)
     update_json = f"https://github.com/{repo}/releases/latest/download/update.json"
 
-    build = True
-    if not force:
-        try:
-            latest_raw = run(["gh", "api", f"repos/{repo}/releases/latest"])
-            latest = json.loads(latest_raw)
-            prev_url = next((a["browser_download_url"] for a in latest.get("assets", [])
-                             if a.get("name") == "build-info.json"), "")
-            if prev_url:
-                req = urllib.request.Request(prev_url, headers={"User-Agent": "turnip-angle-ksu-build"})
-                with urllib.request.urlopen(req, timeout=30) as resp:
-                    prev = json.load(resp)
-                if (prev.get("turnip_rev") == turnip_rev and
-                        prev.get("angle_rev") == angle_rev and
-                        prev.get("module_commit") == module_commit):
-                    build = False
-        except Exception as exc:  # no releases yet or lookup failed: build
-            print(f"previous release check skipped: {exc}", file=sys.stderr)
+    prev_turnip_rev = ""
+    prev_angle_rev = ""
+    prev_version = ""
+    prev_module_commit = ""
+    same_as_previous = False
+    try:
+        latest_raw = run(["gh", "api", f"repos/{repo}/releases/latest"])
+        latest = json.loads(latest_raw)
+        prev_url = next((a["browser_download_url"] for a in latest.get("assets", [])
+                         if a.get("name") == "build-info.json"), "")
+        if prev_url:
+            req = urllib.request.Request(prev_url, headers={"User-Agent": "turnip-angle-ksu-build"})
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                prev = json.load(resp)
+            prev_turnip_rev = prev.get("turnip_rev", "") or ""
+            prev_angle_rev = prev.get("angle_rev", "") or ""
+            prev_version = prev.get("version", "") or ""
+            prev_module_commit = prev.get("module_commit", "") or ""
+            if (prev_turnip_rev == turnip_rev and
+                    prev_angle_rev == angle_rev and
+                    prev_module_commit == module_commit):
+                same_as_previous = True
+    except Exception as exc:  # no releases yet or lookup failed: build
+        print(f"previous release check skipped: {exc}", file=sys.stderr)
+
+    build = force or not same_as_previous
 
     write_output(
         turnip_rev=turnip_rev,
@@ -77,6 +86,10 @@ def main():
         tag=tag,
         version_code=version_code,
         update_json=update_json,
+        prev_turnip_rev=prev_turnip_rev,
+        prev_angle_rev=prev_angle_rev,
+        prev_version=prev_version,
+        prev_module_commit=prev_module_commit,
         build="true" if build else "false",
     )
     print(f"decision: build={build} turnip={turnip_rev[:9]} angle={angle_rev[:9]} version={version}")

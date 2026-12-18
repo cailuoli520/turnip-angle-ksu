@@ -74,26 +74,12 @@ build_info = {
 with open(os.path.join(out_root, 'build-info.json'), 'w') as f:
     json.dump(build_info, f, indent=2, ensure_ascii=False)
     f.write('\n')
-notes = f'''## Turnip+ANGLE {version}
-
-- Turnip-Enhanced: `{turnip_rev}` (`{turnip_version}`)
-- ANGLE: `{angle_rev}` (`{angle_version}`)
-- Module zip: `turnip-angle-ksu.zip` (sha256 `{zip_sha}`)
-
-### Install
-
-1. Install `turnip-angle-ksu.zip` in KernelSU / Magisk.
-2. Reboot.
-3. The module replaces `/vendor/*/hw/vulkan.adreno.so` with Turnip, replaces the system ANGLE libraries, sets HWUI Vulkan properties, and enables `angle_gl_driver_all_angle=1`.
-
-### Notes
-
-- The module includes `updateJson`; KernelSU/Magisk module update check will pick up newer builds from this repository's latest release.
-- Only ARM64 Android devices with an Adreno GPU are targeted (Turnip). ANGLE libraries are arm64-v8a only.
-'''
-with open(os.path.join(out_root, 'release-notes.md'), 'w') as f:
-    f.write(notes)
-print('wrote update.json / build-info.json / release-notes.md')
+print('wrote update.json / build-info.json')
 PY
+
+export OUT_ROOT TAG VERSION VERSION_CODE GITHUB_REPOSITORY MODULE_COMMIT
+export TURNIP_REV ANGLE_REV TURNIP_VERSION ANGLE_VERSION ZIP_SHA ZIP_SIZE
+export PREV_TURNIP_REV="${PREV_TURNIP_REV:-}" PREV_ANGLE_REV="${PREV_ANGLE_REV:-}"
+python3 "$GITHUB_WORKSPACE/scripts/release_notes.py"
 
 echo "Packaged $OUT_ROOT/turnip-angle-ksu.zip ($ZIP_SIZE bytes, sha256 $ZIP_SHA)"

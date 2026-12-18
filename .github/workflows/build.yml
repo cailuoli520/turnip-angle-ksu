@@ -92,6 +92,9 @@ jobs:
           TAG: ${{ steps.decide.outputs.tag }}
           UPDATE_JSON: ${{ steps.decide.outputs.update_json }}
           MODULE_COMMIT: ${{ steps.decide.outputs.module_commit }}
+          PREV_TURNIP_REV: ${{ steps.decide.outputs.prev_turnip_rev }}
+          PREV_ANGLE_REV: ${{ steps.decide.outputs.prev_angle_rev }}
+          GH_TOKEN: ${{ github.token }}
         run: bash scripts/package-module.sh
 
       - name: Publish GitHub Release
