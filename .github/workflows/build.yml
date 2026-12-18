@@ -21,8 +21,10 @@ on:
     branches: [main]
     paths:
       - 'module/**'
-      - 'scripts/**'
-      - '.github/workflows/build.yml'
+      - 'scripts/build-turnip.sh'
+      - 'scripts/build-angle.sh'
+      - 'scripts/package-module.sh'
+      - 'scripts/decide.py'
 
 permissions:
   contents: write

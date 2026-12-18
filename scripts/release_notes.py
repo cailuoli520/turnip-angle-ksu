@@ -14,13 +14,14 @@ import urllib.request
 TURNIP_REPO = "LFRon/Turnip-Enhanced"
 ANGLE_URL = "https://chromium.googlesource.com/angle/angle"
 MAX_COMMITS = 12
+CATEGORY_ORDER = ["修复", "改进", "新增", "更新", "调整", "变更"]
 UA = "turnip-angle-ksu-build"
 
 CATEGORY_PATTERNS = [
-    ("修复", r"\b(fix|fixes|fixed|fixup|bug|crash|hang|deadlock|leak|regression|revert|wrong|fail|failed|failure|error|corrupt|broken|avoid|workaround|work around|recovery|resolve|prevent|suppress|flake|flaky)\b"),
+    ("修复", r"\b(fix|fixes|fixed|fixup|bug|crash|hang|deadlock|leak|regression|revert|wrong|fail|failed|failure|error|corrupt|broken|avoid|workaround|work around|recovery|resolve|prevent|preserve|suppress|flake|flaky)\b"),
     ("新增", r"\b(add|adds|added|support|supports|implement|implements|enable|enables|introduce|port|ports|integrate|initial)\b"),
-    ("改进", r"\b(improve|improves|optimiz\w*|perf|performance|faster|speed|reduce|reduces|accelerat\w*|bandwidth|latency|use|using|switch|replace|refactor)\b"),
-    ("更新", r"\b(roll|update|updates|updated|bump|upgrade|sync|import|imports|revision|revisions|version|reland|autoroll)\b"),
+    ("改进", r"\b(improve|improves|optimiz\w*|perf|performance|faster|speed|reduce|reduces|accelerat\w*|bandwidth|latency|use|using|switch|replace|refactor|request)\b"),
+    ("更新", r"\b(roll|update|updates|updated|bump|upgrade|sync|revision|revisions|version|reland|autoroll)\b"),
     ("调整", r"\b(remove|removes|delete|drop|disable|disables|cleanup|rename|move|guard)\b"),
 ]
 
@@ -43,6 +44,7 @@ PRE_PATTERNS = [
     (r"\bsamples?\b", "采样"),
     (r"\bflake\b", "偶发失败"),
     (r"\bflaky\b", "不稳定"),
+    (r"\bskeletons?\b", "骨架"),
 ]
 
 
@@ -178,6 +180,8 @@ def polish_zh(text):
         ("剥落", "偶发失败"),
         ("滚动", "更新"),
         ("重新登陆", "重新提交"),
+        ("布置", "布局"),
+        ("骷髅", "骨架"),
     ):
         text = text.replace(wrong, right)
     text = re.sub(r"^(还原|恢复)[：:]\s*", "回滚：", text)
@@ -266,8 +270,8 @@ def render_entry(entry, zhmap):
         if entry.get("kind"):
             body = f"{entry['kind']}：{body}"
     if entry.get("prefix"):
-        return f"**{entry['category']}** · `{entry['prefix']}`：{body}"
-    return f"**{entry['category']}**：{body}"
+        return f"`{entry['prefix']}`：{body}"
+    return body
 
 
 def append_upstream(lines, label, old, new, fetch, compare_url):
@@ -289,8 +293,13 @@ def append_upstream(lines, label, old, new, fetch, compare_url):
         if entry:
             picked.append((sha, entry))
     zhmap = translate_texts([e["translate"] for _, e in picked if e.get("translate")])
-    for sha, entry in picked:
-        lines.append(f"  - `{sha}` {render_entry(entry, zhmap)}")
+    for category in CATEGORY_ORDER:
+        items = [(sha, entry) for sha, entry in picked if entry["category"] == category]
+        if not items:
+            continue
+        lines.append(f"  - **{category}**")
+        for sha, entry in items:
+            lines.append(f"    - `{sha}` {render_entry(entry, zhmap)}")
     if total > MAX_COMMITS:
         lines.append(f"  - …其余 {total - MAX_COMMITS} 个提交见对比链接")
     return True
@@ -312,9 +321,9 @@ def main():
     lines = []
     lines.append(f"## Turnip+ANGLE 模块更新 `{version}`")
     lines.append("")
-    lines.append("### 更新内容")
+    lines.append("### 上游改进点")
     lines.append("")
-    lines.append("> 以下上游提交说明为自动中文翻译，按提交类型标注为修复 / 改进 / 新增 / 更新 / 调整 / 变更，技术名词保留英文；完整改动请查看对比链接。")
+    lines.append("> 以下为 Turnip-Enhanced / ANGLE 本次新增上游提交的中文说明，按 修复 / 改进 / 新增 / 更新 / 调整 / 变更 分类；技术名词保留英文，完整改动见对比链接。")
     lines.append("")
     turnip_changed = append_upstream(
         lines,
@@ -333,16 +342,7 @@ def main():
         f"{ANGLE_URL}/+log/{prev_angle}..{angle_rev}",
     )
     if not turnip_changed and not angle_changed:
-        lines.append("- 本次上游仓库没有新提交，为模块脚本/构建配置更新。")
-
-    lines.append("")
-    lines.append("### 改进点")
-    lines.append("")
-    lines.append("- **统一模块**：将 Turnip-Enhanced、ANGLE 与 HWUI Vulkan 属性合并为单一 `Turnip+ANGLE` 模块，不再需要分别安装 Turnip / ANGLE 两个模块。")
-    lines.append("- **ANGLE 启用方式**：改用 `persist.graphics.egl=angle` 全局启用 ANGLE（`system.prop`、`customize.sh`、`service.sh` 三处保证），并自动清理冲突的 `angle_gl_driver_all_angle` 与 `angle_debug_package`。")
-    lines.append("- **HWUI Vulkan 属性**：`system.prop` 内置 `ro.hardware.vulkan=adreno`、`ro.hwui.use_vulkan=true`、`debug.hwui.renderer=skiavk`、`debug.renderengine.backend=skiavkthreaded`、`debug.hwui.vulkan.auto_detect_features=true`、`debug.stagefright.renderengine.backend=threaded`。")
-    lines.append("- **兼容元模块挂载**：`post-fs-data.sh` / `post-mount.sh` / `service.sh` 会检测文件是否已挂载，已挂载时自动跳过，不重复 bind；卸载时清理挂载并恢复默认 EGL 选择。")
-    lines.append("- **在线更新**：`module.prop` 内置 `updateJson`，KernelSU / Magisk 模块页可直接检查并安装新版本；仓库每 4 小时检查上游 `main` 更新并自动构建发布。")
+        lines.append("- 本次上游仓库没有新提交。")
 
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     lines.append("")
