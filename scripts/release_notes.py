@@ -4,12 +4,46 @@
 import datetime
 import json
 import os
+import re
 import subprocess
+import sys
+import time
+import urllib.parse
 import urllib.request
 
 TURNIP_REPO = "LFRon/Turnip-Enhanced"
 ANGLE_URL = "https://chromium.googlesource.com/angle/angle"
 MAX_COMMITS = 12
+UA = "turnip-angle-ksu-build"
+
+CATEGORY_PATTERNS = [
+    ("修复", r"\b(fix|fixes|fixed|fixup|bug|crash|hang|deadlock|leak|regression|revert|wrong|fail|failed|failure|error|corrupt|broken|avoid|workaround|work around|recovery|resolve|prevent|suppress|flake|flaky)\b"),
+    ("新增", r"\b(add|adds|added|support|supports|implement|implements|enable|enables|introduce|port|ports|integrate|initial)\b"),
+    ("改进", r"\b(improve|improves|optimiz\w*|perf|performance|faster|speed|reduce|reduces|accelerat\w*|bandwidth|latency|use|using|switch|replace|refactor)\b"),
+    ("更新", r"\b(roll|update|updates|updated|bump|upgrade|sync|import|imports|revision|revisions|version|reland|autoroll)\b"),
+    ("调整", r"\b(remove|removes|delete|drop|disable|disables|cleanup|rename|move|guard)\b"),
+]
+
+SUBSYSTEM_RE = re.compile(r"^([A-Za-z][A-Za-z0-9_./+-]{0,32}):\s*(.+)$")
+ROLL_RE = re.compile(
+    r"^(Manual\s+)?roll\s+(.+?)\s+from\s+([0-9a-fA-F]{7,40})\s+to\s+([0-9a-fA-F]{7,40})"
+    r"(?:\s+\((\d+)\s+revisions?\))?\.?$",
+    re.IGNORECASE,
+)
+ROLL_TO_RE = re.compile(
+    r"^(Manual\s+)?roll\s+(.+?)\s+to\s+([0-9a-fA-F]{7,40})(?:\s+\((\d+)\s+revisions?\))?\.?$",
+    re.IGNORECASE,
+)
+RELAND_RE = re.compile(r"^Reland\s+\"(.+)\"\s*$")
+REVERT_RE = re.compile(r"^Revert\s+\"(.+)\"\s*$")
+
+# 少量图形/测试术语先替换，避免机器翻译翻错（如 Port→端口、flake→剥落）。
+PRE_PATTERNS = [
+    (r"\bPort\b", "移植"),
+    (r"\bsamples?\b", "采样"),
+    (r"\bflake\b", "偶发失败"),
+    (r"\bflaky\b", "不稳定"),
+]
 
 
 def run(cmd, timeout=30):
@@ -28,6 +62,13 @@ def first_line(message):
         if text:
             return text
     return ""
+
+
+def classify(text):
+    for label, pattern in CATEGORY_PATTERNS:
+        if re.search(pattern, text, re.IGNORECASE):
+            return label
+    return "变更"
 
 
 def fetch_turnip_commits(old, new):
@@ -56,7 +97,7 @@ def fetch_angle_commits(old, new):
         return None, 0
     url = f"{ANGLE_URL}/+log/{old}..{new}?format=JSON"
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "turnip-angle-ksu-build"})
+        req = urllib.request.Request(url, headers={"User-Agent": UA})
         with urllib.request.urlopen(req, timeout=30) as resp:
             raw = resp.read().decode("utf-8", "replace")
     except Exception:
@@ -76,6 +117,159 @@ def fetch_angle_commits(old, new):
     return commits, len(commits)
 
 
+def _fetch_json(url, timeout=25):
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8", "replace"))
+
+
+def _flatten_google_item(item):
+    if isinstance(item, list):
+        if item and isinstance(item[0], list):
+            return "".join(str(x[0]) for x in item if x)
+        return "".join(str(x) for x in item)
+    return str(item)
+
+
+def _google_batch(texts):
+    params = [("client", "dict-chrome-ex"), ("sl", "en"), ("tl", "zh-CN")]
+    params.extend(("q", text) for text in texts)
+    url = "https://clients5.google.com/translate_a/t?" + urllib.parse.urlencode(params)
+    data = _fetch_json(url)
+    if isinstance(data, list) and len(data) == len(texts):
+        return [_flatten_google_item(item) for item in data]
+    return None
+
+
+def _google_single(text):
+    params = [("client", "dict-chrome-ex"), ("sl", "en"), ("tl", "zh-CN"), ("q", text)]
+    url = "https://clients5.google.com/translate_a/t?" + urllib.parse.urlencode(params)
+    data = _fetch_json(url)
+    if isinstance(data, list) and data:
+        return _flatten_google_item(data[0])
+    return ""
+
+
+def _mymemory_single(text):
+    url = "https://api.mymemory.translated.net/get?" + urllib.parse.urlencode({
+        "q": text,
+        "langpair": "en|zh-CN",
+    })
+    data = _fetch_json(url)
+    return ((data.get("responseData") or {}).get("translatedText") or "").strip()
+
+
+def preprocess_en(text):
+    for pattern, repl in PRE_PATTERNS:
+        text = re.sub(pattern, repl, text)
+    return text
+
+
+def polish_zh(text):
+    text = re.sub(r"\s+", " ", (text or "").strip())
+    for wrong, right in (
+        ("管道", "管线"),
+        ("包装", "打包"),
+        ("栅栏", "fence"),
+        ("围栏", "fence"),
+        ("篱笆", "fence"),
+        ("信号灯", "信号量"),
+        ("演示", "呈现"),
+        ("剥落", "偶发失败"),
+        ("滚动", "更新"),
+        ("重新登陆", "重新提交"),
+    ):
+        text = text.replace(wrong, right)
+    text = re.sub(r"^(还原|恢复)[：:]\s*", "回滚：", text)
+    return text
+
+
+def translate_texts(texts):
+    """Translate English commit subjects to Chinese; fall back gracefully."""
+    unique = [t for t in dict.fromkeys(texts) if t.strip()]
+    result = {}
+    pending = []
+    for i in range(0, len(unique), 8):
+        chunk = unique[i:i + 8]
+        got = None
+        prepared = [preprocess_en(t) for t in chunk]
+        for attempt in range(2):
+            try:
+                got = _google_batch(prepared)
+                if got and len(got) == len(chunk):
+                    break
+            except Exception as exc:
+                print(f"translate batch attempt {attempt + 1} failed: {exc}", file=sys.stderr)
+            got = None
+            if attempt == 0:
+                time.sleep(1.5)
+        if got and len(got) == len(chunk):
+            for src, zh in zip(chunk, got):
+                result[src] = polish_zh(zh) or src
+        else:
+            pending.extend(chunk)
+    for src in pending:
+        prepared = preprocess_en(src)
+        zh = ""
+        try:
+            zh = _google_single(prepared)
+        except Exception:
+            pass
+        if not zh:
+            try:
+                zh = _mymemory_single(prepared)
+            except Exception:
+                pass
+        result[src] = polish_zh(zh) or src
+        time.sleep(0.3)
+    return result
+
+
+def prepare_entry(msg):
+    text = first_line(msg)
+    if not text:
+        return None
+    m = ROLL_RE.match(text)
+    if m:
+        manual, name, old, new, revs = m.groups()
+        verb = "手动更新" if manual else "更新"
+        zh = f"{verb} {name}：{old[:12]} → {new[:12]}"
+        if revs:
+            zh += f"（{revs} 个提交）"
+        return {"category": "更新", "prefix": "", "fixed_zh": zh}
+    m = ROLL_TO_RE.match(text)
+    if m:
+        manual, name, new, revs = m.groups()
+        verb = "手动更新" if manual else "更新"
+        zh = f"{verb} {name} 至 {new[:12]}"
+        if revs:
+            zh += f"（{revs} 个提交）"
+        return {"category": "更新", "prefix": "", "fixed_zh": zh}
+    m = RELAND_RE.match(text)
+    if m:
+        return {"category": "新增", "prefix": "", "translate": m.group(1), "kind": "重新提交"}
+    m = REVERT_RE.match(text)
+    if m:
+        return {"category": "修复", "prefix": "", "translate": m.group(1), "kind": "回滚"}
+    m = SUBSYSTEM_RE.match(text)
+    if m:
+        prefix, body = m.group(1), m.group(2)
+        return {"category": classify(text), "prefix": prefix, "translate": body}
+    return {"category": classify(text), "prefix": "", "translate": text}
+
+
+def render_entry(entry, zhmap):
+    if entry.get("fixed_zh"):
+        body = entry["fixed_zh"]
+    else:
+        body = zhmap.get(entry["translate"], entry["translate"])
+        if entry.get("kind"):
+            body = f"{entry['kind']}：{body}"
+    if entry.get("prefix"):
+        return f"**{entry['category']}** · `{entry['prefix']}`：{body}"
+    return f"**{entry['category']}**：{body}"
+
+
 def append_upstream(lines, label, old, new, fetch, compare_url):
     if not old:
         lines.append(f"- **{label}**：`{new[:9]}`（首次构建）")
@@ -89,8 +283,14 @@ def append_upstream(lines, label, old, new, fetch, compare_url):
         return True
     total = total or len(commits)
     lines.append(f"- **{label}**：`{old[:9]}` → `{new[:9]}`（共 {total} 个提交，[查看对比]({compare_url})）")
+    picked = []
     for sha, msg in commits[:MAX_COMMITS]:
-        lines.append(f"  - `{sha}` {msg}")
+        entry = prepare_entry(msg)
+        if entry:
+            picked.append((sha, entry))
+    zhmap = translate_texts([e["translate"] for _, e in picked if e.get("translate")])
+    for sha, entry in picked:
+        lines.append(f"  - `{sha}` {render_entry(entry, zhmap)}")
     if total > MAX_COMMITS:
         lines.append(f"  - …其余 {total - MAX_COMMITS} 个提交见对比链接")
     return True
@@ -100,7 +300,6 @@ def main():
     out_root = os.environ["OUT_ROOT"]
     version = os.environ["VERSION"]
     version_code = os.environ["VERSION_CODE"]
-    repo = os.environ["GITHUB_REPOSITORY"]
     turnip_rev = os.environ["TURNIP_REV"]
     angle_rev = os.environ["ANGLE_REV"]
     turnip_version = os.environ["TURNIP_VERSION"]
@@ -114,6 +313,8 @@ def main():
     lines.append(f"## Turnip+ANGLE 模块更新 `{version}`")
     lines.append("")
     lines.append("### 更新内容")
+    lines.append("")
+    lines.append("> 以下上游提交说明为自动中文翻译，按提交类型标注为修复 / 改进 / 新增 / 更新 / 调整 / 变更，技术名词保留英文；完整改动请查看对比链接。")
     lines.append("")
     turnip_changed = append_upstream(
         lines,
@@ -171,9 +372,8 @@ def main():
     lines.append("- 模块会清理 `angle_gl_driver_all_angle` 与 `angle_debug_package` 全局设置；如其他模块依赖这两个值请留意。")
     lines.append("- 若使用 KernelSU 元模块负责挂载，本模块的挂载脚本会幂等跳过，不会重复 bind。")
 
-    notes = "\n".join(lines) + "\n"
     with open(os.path.join(out_root, "release-notes.md"), "w", encoding="utf-8") as f:
-        f.write(notes)
+        f.write("\n".join(lines) + "\n")
     print("wrote release-notes.md")
 
 

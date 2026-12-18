@@ -5,7 +5,7 @@ Automatically monitors:
 - [LFRon/Turnip-Enhanced](https://github.com/LFRon/Turnip-Enhanced) (`main`) — open-source Mesa Turnip Vulkan driver for Adreno, built with [LFRon/Turnip-KSU-Build](https://github.com/LFRon/Turnip-KSU-Build).
 - [ANGLE](https://chromium.googlesource.com/angle/angle) (`main`) — Chromium's OpenGL ES implementation; the `AngleLibraries` APK is built from source for Android arm64.
 
-When either upstream changes (checked every 4 hours and on push), GitHub Actions builds both, packages one KernelSU/Magisk module and publishes a GitHub Release. Release notes are written in Chinese and list the new upstream commits plus module improvement points.
+When either upstream changes (checked every 4 hours and on push), GitHub Actions builds both, packages one KernelSU/Magisk module and publishes a GitHub Release. Release notes are written in Chinese: new upstream commit subjects are automatically translated and tagged as 修复/改进/新增/更新/调整/变更, followed by module improvement points.
 
 ## What the module does
 
