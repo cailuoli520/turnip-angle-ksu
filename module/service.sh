@@ -2,9 +2,14 @@
 MODDIR=${0%/*}; [ -d "$MODDIR" ] || MODDIR=$(pwd)
 LOG="$MODDIR/angle-provision.log"
 log() { echo "$(date '+%m-%d %H:%M:%S') $*" >>"$LOG" 2>/dev/null; }
+. "$MODDIR/angle-prop.sh"
 sh "$MODDIR/turnip-provision.sh"
 sh "$MODDIR/angle-provision.sh"
-setprop persist.graphics.egl angle 2>>"$LOG" && log "persist.graphics.egl=angle ok" || log "set persist.graphics.egl FAILED"
+if set_angle_runtime_prop; then
+  log "persist.graphics.egl=angle runtime ok (non-persistent)"
+else
+  log "set persist.graphics.egl runtime FAILED"
+fi
 if [ -x /system/bin/settings ]; then SET=/system/bin/settings; else SET=settings; fi
 # settings 服务在 late_start 早期可能尚未就绪，重试等待，避免出现 Can't find service: settings
 i=0

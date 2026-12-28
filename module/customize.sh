@@ -19,8 +19,15 @@ if grep -q '^KernelSU_Module=' "$MODPATH/module.prop" 2>/dev/null; then
 else
   echo "KernelSU_Module=$_attr" >>"$MODPATH/module.prop"
 fi
-# Enable ANGLE globally via persist property and clear conflicting ANGLE settings.
-setprop persist.graphics.egl angle 2>/dev/null || true
+# Clear any legacy persistent ANGLE switch.  The runtime value is set
+# non-persistently at boot by post-fs-data.sh / service.sh; never persist it
+# here, otherwise disabling the module would leave ANGLE forced without the
+# module's ANGLE/Turnip libs and the device may fail to boot.
+if [ -f "$MODPATH/angle-prop.sh" ]; then
+  . "$MODPATH/angle-prop.sh"
+  clear_angle_persist_prop >/dev/null 2>&1 || true
+fi
+# Clear conflicting ANGLE settings.
 if [ -x /system/bin/settings ]; then
   /system/bin/settings delete global angle_gl_driver_all_angle 2>/dev/null || true
   /system/bin/settings delete global angle_debug_package 2>/dev/null || true

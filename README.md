@@ -12,7 +12,7 @@ When either upstream changes (checked every 4 hours and on push), GitHub Actions
 - Replaces `/vendor/lib64/hw/vulkan.adreno.so` and `/vendor/lib/hw/vulkan.adreno.so` with Turnip-Enhanced.
 - Replaces system ANGLE libraries in `/system/lib64/` (`libEGL_angle.so`, `libGLESv2_angle.so`, `libGLESv1_CM_angle.so`, `libfeature_support_angle.so`).
 - Sets `ro.hardware.vulkan=adreno`, `ro.hwui.use_vulkan=true`, `debug.hwui.renderer=skiavk`, `debug.renderengine.backend=skiavkthreaded`, `debug.hwui.vulkan.auto_detect_features=true`, `debug.stagefright.renderengine.backend=threaded` via `system.prop`.
-- Enables ANGLE globally with `persist.graphics.egl=angle` (`system.prop`, `customize.sh`, `service.sh`), and clears the conflicting `angle_gl_driver_all_angle` / `angle_debug_package` settings.
+- Enables ANGLE globally with a **runtime-only** `persist.graphics.egl=angle` set via `resetprop -n` in `post-fs-data.sh` / `service.sh`, and clears the conflicting `angle_gl_driver_all_angle` / `angle_debug_package` settings. The property is never written to persistent property storage, so disabling the module and rebooting falls back to the stock driver instead of leaving a stale global ANGLE switch. Any legacy persistent value from older versions is cleared at install and boot.
 - The module uses KernelSU self-provisioning bind mounts (same approach as Turnip-KSU-Build) as a fallback; if a KernelSU metamodule already mounts the module's `system/` payload, the scripts detect the files are already live and skip. `KernelSU_Module=true` is stamped at install time.
 
 ## Install
@@ -52,5 +52,6 @@ Actions → **Build Turnip+ANGLE KSU module** → Run workflow:
 ## Notes
 
 - Target: ARM64 Android with Adreno GPU (Turnip). ANGLE libs are arm64-v8a only.
+- **Disabling the module:** if you are upgrading from an older version that persisted `persist.graphics.egl=angle`, install this version first (its installer clears the legacy persistent value), or run `resetprop -p -d persist.graphics.egl` (as root) before disabling and rebooting. A stale persistent value while the module is disabled forces ANGLE with stock libraries and can prevent booting.
 - Building ANGLE from source downloads a large Chromium-style checkout and takes a while; the workflow runs on `ubuntu-24.04` with disk cleanup.
 - Not affiliated with LFRon, Mesa, ANGLE or KernelSU.
