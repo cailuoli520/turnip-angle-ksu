@@ -3,6 +3,5 @@ name=Turnip+ANGLE
 version=@VERSION@
 versionCode=@VERSION_CODE@
 author=cailuoli520
-description=Turnip-Enhanced @TURNIP_SHORT@ + ANGLE @ANGLE_SHORT@ + HWUI Vulkan props
+description=Turnip-Enhanced @TURNIP_SHORT@ + ANGLE @ANGLE_SHORT@ + HWUI Vulkan props (payload mounted by Hybrid Mount)
 updateJson=@UPDATE_JSON@
-KernelSU_Module=false

@@ -3,8 +3,8 @@
 #
 # persist.graphics.egl is a system-wide GLES driver switch read by EGL loader
 # and GraphicsEnvironment.  It must NOT be written to Android's persistent
-# property storage: if the module is disabled later, its ANGLE/Turnip bind
-# mounts and system.prop are skipped, but a stale persistent
+# property storage: if the module is disabled later, its ANGLE/Turnip payload
+# and system.prop are not mounted/applied, but a stale persistent
 # persist.graphics.egl=angle would still force ANGLE with the stock libraries
 # and can prevent the device from booting.
 #

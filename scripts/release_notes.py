@@ -360,17 +360,18 @@ def main():
     lines.append("")
     lines.append("### 安装方法")
     lines.append("")
-    lines.append("1. 如已安装旧版 `turnip`、`angle-latest` 或旧 `turnip-angle` 模块，请先卸载，避免重复挂载。")
-    lines.append("2. 在 KernelSU / Magisk 中安装 `turnip-angle-ksu.zip`。")
-    lines.append("3. 重启设备；模块会在开机后自动设置 `persist.graphics.egl=angle` 并清理冲突设置。")
-    lines.append("4. 后续可在模块页点击「检查更新」获取新版本。")
+    lines.append("1. 如已安装独立的 `turnip`、`angle-latest` 模块，请先卸载，避免重复挂载；旧版 `turnip-angle` 可直接覆盖安装。")
+    lines.append("2. 确认已安装并启用 KernelSU 挂载元模块（如 Hybrid Mount），或使用 Magisk；纯 KernelSU 未装元模块时模块 payload 不会被挂载。")
+    lines.append("3. 在 KernelSU / Magisk 中安装 `turnip-angle-ksu.zip`。")
+    lines.append("4. 重启设备；Hybrid Mount / Magisk 挂载 payload，模块开机后设置运行时 `persist.graphics.egl=angle` 并清理冲突设置。")
+    lines.append("5. 后续可在模块页点击「检查更新」获取新版本。")
 
     lines.append("")
     lines.append("### 注意事项")
     lines.append("")
     lines.append("- 仅面向 ARM64 Android + Adreno GPU；ANGLE 库为 arm64-v8a。")
+    lines.append("- 模块不再自行 bind 挂载，依赖 KernelSU 元模块（如 Hybrid Mount）或 Magisk 挂载 `system/` payload；可在模块页点「执行」查看 payload 状态与 `module.log`。")
     lines.append("- 模块会清理 `angle_gl_driver_all_angle` 与 `angle_debug_package` 全局设置；如其他模块依赖这两个值请留意。")
-    lines.append("- 若使用 KernelSU 元模块负责挂载，本模块的挂载脚本会幂等跳过，不会重复 bind。")
 
     with open(os.path.join(out_root, "release-notes.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")

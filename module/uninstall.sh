@@ -1,4 +1,7 @@
 #!/system/bin/sh
+# Clean up legacy self-mount binds (versions <= 2026.12.28.46) in case the
+# module is removed without rebooting after upgrading. The payload itself is
+# mounted by Hybrid Mount / Magisk and detached by the root manager.
 MODDIR=${0%/*}; [ -d "$MODDIR" ] || MODDIR=$(pwd)
 HAL=vulkan.adreno.so
 for arch in lib64 lib; do
